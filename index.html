@@ -1,0 +1,1724 @@
+<!DOCTYPE html>
+<html lang="ko" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>K-Sense CRRT Monitor | K+ SC-ISE 실시간 혈중 칼륨 모니터링</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans KR"', 'Malgun Gothic', 'Apple SD Gothic Neo', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'Consolas', 'monospace'],
+          },
+          colors: {
+            icu: {
+              bg: '#060a13',
+              surface: '#0d1424',
+              card: '#111b2e',
+              border: '#1e2d47',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    body {
+      background-color: #060a13;
+      color: #e2e8f0;
+      font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+    }
+
+    /* Custom Medical Slider Styling */
+    input[type='range'].icu-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 9999px;
+      background: #1e293b;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type='range'].icu-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #22d3ee;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 10px rgba(34, 211, 238, 0.55);
+      transition: transform 0.12s ease, background-color 0.15s ease;
+    }
+
+    input[type='range'].icu-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #67e8f9;
+    }
+
+    input[type='range'].icu-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #22d3ee;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 10px rgba(34, 211, 238, 0.55);
+      cursor: pointer;
+    }
+
+    /* Danger Pulse Animation */
+    @keyframes dangerPulse {
+      0%, 100% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55);
+        background-color: rgba(127, 29, 29, 0.65);
+        border-color: rgba(239, 68, 68, 0.9);
+      }
+      50% {
+        box-shadow: 0 0 22px 4px rgba(239, 68, 68, 0.45);
+        background-color: rgba(153, 27, 27, 0.85);
+        border-color: rgba(248, 113, 113, 1);
+      }
+    }
+
+    .animate-danger-banner {
+      animation: dangerPulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes badgeDangerPulse {
+      0%, 100% {
+        opacity: 1;
+        box-shadow: 0 0 14px rgba(239, 68, 68, 0.65);
+      }
+      50% {
+        opacity: 0.72;
+        box-shadow: 0 0 24px rgba(239, 68, 68, 0.95);
+      }
+    }
+
+    .animate-badge-danger {
+      animation: badgeDangerPulse 1s ease-in-out infinite;
+    }
+
+    /* Subtle ICU Grid Overlay */
+    .icu-panel {
+      background: linear-gradient(180deg, rgba(17, 27, 46, 0.96) 0%, rgba(12, 20, 36, 0.98) 100%);
+      border: 1px solid rgba(30, 45, 71, 0.9);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    /* Toast transition */
+    .toast-enter {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    .toast-exit {
+      transform: translateY(16px);
+      opacity: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ① 상단 헤더 (상태 바) -->
+  <header class="sticky top-0 z-30 bg-[#080d19]/95 backdrop-blur-md border-b border-slate-800/90">
+    <div class="max-w-[1600px] mx-auto px-4 lg:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- 좌측 타이틀 -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center shrink-0">
+          <svg class="w-6 h-6 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 12h3.5l2-6 3.5 12 2.5-8 1.5 2H21" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white">
+              K-Sense CRRT Monitor
+            </h1>
+            <span id="liveStatusPill" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              <span id="liveStatusDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span id="liveStatusText">실시간 모니터링 중</span>
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">
+            K+ SC-ISE 인라인 혈중 칼륨 모니터링 &amp; 센서 특성 시뮬레이터
+          </p>
+        </div>
+      </div>
+
+      <!-- 우측 제어 바 -->
+      <div class="flex items-center gap-2.5 sm:gap-3 flex-wrap">
+        <!-- 경과 시간 -->
+        <div class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700/80">
+          <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span class="text-xs text-slate-400">경과 시간</span>
+          <span id="elapsedTimeDisplay" class="font-mono text-sm font-semibold text-cyan-300 tabular-nums">00:00</span>
+        </div>
+
+        <!-- 재생 / 일시정지 버튼 -->
+        <button
+          id="toggleRunBtn"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25 active:scale-[0.98]"
+        >
+          <svg id="pauseIcon" class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M6 4a1 1 0 011 1v10a1 1 0 11-2 0V5a1 1 0 011-1zm8 0a1 1 0 011 1v10a1 1 0 11-2 0V5a1 1 0 011-1z" clip-rule="evenodd" />
+          </svg>
+          <svg id="playIcon" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M6.5 4.8a1 1 0 011.52-.85l8 5.2a1 1 0 010 1.7l-8 5.2A1 1 0 016.5 15.2V4.8z" clip-rule="evenodd" />
+          </svg>
+          <span id="toggleRunLabel">일시정지</span>
+        </button>
+
+        <!-- 전체 초기화 버튼 -->
+        <button
+          id="resetBtn"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all bg-slate-800/90 text-slate-200 border border-slate-700 hover:bg-slate-700/90 hover:text-white active:scale-[0.98]"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span>초기화</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 메인 콘텐츠 -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 lg:px-6 py-5">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- ② 좌측 메인 패널 (의료진용 실시간 모니터링 대시보드) -->
+      <section class="lg:col-span-8 flex flex-col gap-5">
+
+        <!-- 위험 경고 배너 (위험 상태일 때만 활성화) -->
+        <div
+          id="dangerBanner"
+          role="alert"
+          class="hidden rounded-xl border-2 px-4 py-3.5 animate-danger-banner flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+        >
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-full bg-red-500/25 border border-red-400/60 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5 text-red-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+              </svg>
+            </div>
+            <div>
+              <p class="text-sm sm:text-base font-extrabold text-white tracking-tight">
+                위험 - 부정맥/근육 이상 위험, 즉각 조치 필요!
+              </p>
+              <p id="dangerBannerDetail" class="text-xs text-red-100/90 mt-0.5">
+                혈중 칼륨 측정 농도가 임상 위험 임계 범위를 이탈했습니다.
+              </p>
+            </div>
+          </div>
+          <span id="dangerTypeTag" class="self-start sm:self-center shrink-0 px-3 py-1 rounded-md text-xs font-bold bg-red-950/80 text-red-200 border border-red-400/50">
+            임계 경보
+          </span>
+        </div>
+
+        <!-- 핵심 수치 카드 3개 -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <!-- 카드 1: 측정 혈중 칼륨 -->
+          <div class="icu-panel rounded-xl p-4 sm:p-5 flex flex-col justify-between relative overflow-hidden">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-slate-400 tracking-wide">
+                측정 혈중 칼륨 ([K⁺]<sub>measured</sub>)
+              </span>
+              <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-700/70">
+                SC-ISE
+              </span>
+            </div>
+
+            <div class="mt-3 flex items-baseline gap-2">
+              <span id="kMeasuredValue" class="font-mono text-4xl xl:text-5xl font-bold tracking-tight text-emerald-400 tabular-nums">
+                4.21
+              </span>
+              <span class="text-base font-semibold text-slate-400">mM</span>
+            </div>
+
+            <div class="mt-3 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs">
+              <span class="text-slate-400">
+                실제: <strong id="kTrueValue" class="font-mono text-slate-200 tabular-nums">4.20</strong> mM
+              </span>
+              <span id="errorRateBadge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 tabular-nums">
+                오차 +0.33%
+              </span>
+            </div>
+          </div>
+
+          <!-- 카드 2: 센서 출력 전위 -->
+          <div class="icu-panel rounded-xl p-4 sm:p-5 flex flex-col justify-between">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-slate-400 tracking-wide">
+                센서 출력 전위 (E<sub>measured</sub>)
+              </span>
+              <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/25">
+                EMF
+              </span>
+            </div>
+
+            <div class="mt-3 flex items-baseline gap-2">
+              <span id="eMeasuredValue" class="font-mono text-4xl xl:text-5xl font-bold tracking-tight text-cyan-400 tabular-nums">
+                +38.44
+              </span>
+              <span class="text-base font-semibold text-slate-400">mV</span>
+            </div>
+
+            <div class="mt-3 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs text-slate-400">
+              <span>기준 E⁰: <strong class="font-mono text-slate-300">0 mV</strong></span>
+              <span>기울기 S: <strong id="kpiSlopeValue" class="font-mono text-cyan-300 tabular-nums">61.54</strong> mV/dec</span>
+            </div>
+          </div>
+
+          <!-- 카드 3: 임상 상태 판정 배지 -->
+          <div class="icu-panel rounded-xl p-4 sm:p-5 flex flex-col justify-between">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-slate-400 tracking-wide">
+                임상 상태 판정
+              </span>
+              <span class="text-[11px] text-slate-400">ICU 기준</span>
+            </div>
+
+            <div class="mt-3">
+              <div
+                id="clinicalStatusBadge"
+                class="w-full rounded-lg px-3.5 py-2.5 border flex items-center gap-2.5 bg-emerald-500/15 border-emerald-500/40 text-emerald-300 transition-all"
+              >
+                <span id="clinicalStatusDot" class="w-3 h-3 rounded-full bg-emerald-400 shrink-0"></span>
+                <span id="clinicalStatusText" class="text-sm sm:text-base font-bold leading-snug">
+                  안정 - 정상 범위
+                </span>
+              </div>
+            </div>
+
+            <div class="mt-3 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2 text-xs text-slate-400">
+              <span>정상: <strong class="font-mono text-emerald-400/90">3.5~5.2</strong></span>
+              <span>위험: <strong class="font-mono text-red-400/90">&lt;3.0 / &gt;6.0</strong> mM</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 실시간 시계열 라인 차트 -->
+        <div class="icu-panel rounded-xl p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-base font-bold text-white flex items-center gap-2">
+                <span>실시간 혈중 칼륨 농도 추이</span>
+                <span class="text-xs font-normal text-slate-400">(최근 60초 · 1초 주기)</span>
+              </h2>
+            </div>
+
+            <!-- 커스텀 범례 + 범위 이탈 알림 -->
+            <div class="flex flex-wrap items-center gap-3 text-xs">
+              <span id="chartRangeAlert" class="hidden px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40 font-semibold">
+                차트 표시 범위(2.0~7.5 mM) 초과
+              </span>
+              <div class="flex items-center gap-1.5 text-slate-300">
+                <span class="w-5 h-0.5 bg-cyan-400 inline-block rounded"></span>
+                <span>센서 측정값 [K⁺]<sub>measured</sub></span>
+              </div>
+              <div class="flex items-center gap-1.5 text-slate-300">
+                <span class="w-5 h-0.5 border-t-2 border-dashed border-slate-300 inline-block"></span>
+                <span>실제 환자 농도 [K⁺]<sub>true</sub></span>
+              </div>
+              <div class="flex items-center gap-1.5 text-emerald-300/90">
+                <span class="w-3.5 h-3 rounded-sm bg-emerald-500/20 border border-emerald-500/50 inline-block"></span>
+                <span>정상 범위 (3.5~5.2 mM)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="relative h-[320px] sm:h-[365px] w-full">
+            <canvas id="potassiumChart"></canvas>
+          </div>
+        </div>
+
+        <!-- 임상 시나리오 프리셋 버튼 (3종) -->
+        <div class="icu-panel rounded-xl p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-white">임상 시나리오 프리셋 (발표 시연용)</h2>
+              <p class="text-xs text-slate-400 mt-0.5">
+                버튼을 선택하면 환자의 실제 혈중 칼륨 농도([K⁺]<sub>true</sub>)가 해당 임상 시나리오에 따라 변화합니다.
+              </p>
+            </div>
+            <span id="activeScenarioPill" class="text-xs font-semibold px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              현재: 정상 유지 (4.2 mM)
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <!-- 프리셋 1 -->
+            <button
+              type="button"
+              data-scenario="normal"
+              class="scenario-btn group text-left rounded-xl p-3.5 border transition-all bg-emerald-500/15 border-emerald-400/70 ring-1 ring-emerald-400/30 hover:bg-emerald-500/20"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-bold text-emerald-300">정상 유지 (4.2 mM)</span>
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+              </div>
+              <p class="text-xs text-slate-300/85 mt-1.5 leading-relaxed">
+                4.2 mM 부근에서 미세한 생리적 노이즈와 함께 안정적으로 유지
+              </p>
+            </button>
+
+            <!-- 프리셋 2 -->
+            <button
+              type="button"
+              data-scenario="hyper"
+              class="scenario-btn group text-left rounded-xl p-3.5 border transition-all bg-slate-900/70 border-slate-700/80 hover:border-red-400/60 hover:bg-red-500/10"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-bold text-red-300">급성 고칼륨혈증 (→ 6.5 mM)</span>
+                <span class="w-2.5 h-2.5 rounded-full bg-red-400"></span>
+              </div>
+              <p class="text-xs text-slate-400 group-hover:text-slate-300 mt-1.5 leading-relaxed">
+                실제 농도가 6.5 mM까지 점진 상승하며 주의 → 위험 경보 발생
+              </p>
+            </button>
+
+            <!-- 프리셋 3 -->
+            <button
+              type="button"
+              data-scenario="hypo"
+              class="scenario-btn group text-left rounded-xl p-3.5 border transition-all bg-slate-900/70 border-slate-700/80 hover:border-amber-400/60 hover:bg-amber-500/10"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-bold text-amber-300">CRRT 투석 중 저칼륨혈증 (→ 2.7 mM)</span>
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+              </div>
+              <p class="text-xs text-slate-400 group-hover:text-slate-300 mt-1.5 leading-relaxed">
+                투석 중 칼륨 소실로 2.7 mM까지 하강하며 주의 → 위험 경보 발생
+              </p>
+            </button>
+          </div>
+        </div>
+
+        <!-- 환자 생리 조건 시뮬레이터 (혈액 산성도 pH & 신장 칼륨 배설 기능) -->
+        <div class="icu-panel rounded-xl p-4 sm:p-5">
+          <div class="flex flex-wrap items-start justify-between gap-2 pb-3.5 border-b border-slate-800/90">
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h2 class="text-sm sm:text-base font-bold text-white">
+                  환자 생리 조건 시뮬레이터 (혈액 산성도 · 신장 칼륨 배설)
+                </h2>
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                  실제 농도 [K⁺]<sub>true</sub> 변화
+                </span>
+              </div>
+              <p class="text-xs text-slate-400 mt-0.5">
+                동맥혈 산성도(pH)에 따른 세포 내·외 K⁺ 이동과 신장 칼륨 배설 기능 변화가 실제 혈중 [K⁺]에 즉시 반영됩니다.
+              </p>
+            </div>
+            <button
+              id="resetPhysBtn"
+              type="button"
+              class="shrink-0 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-800/90 text-slate-200 border border-slate-700 hover:bg-slate-700 hover:text-white transition-all active:scale-[0.98]"
+            >
+              정상 생리값 복원
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mt-4">
+            <!-- 혈액 산성도 (Arterial pH) -->
+            <div class="space-y-2.5 rounded-xl bg-slate-900/60 border border-slate-800/90 p-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <label for="phSlider" class="text-sm font-semibold text-slate-200">
+                  혈액 산성도 (Arterial pH)
+                </label>
+                <div class="flex items-center gap-2">
+                  <span id="phValueDisplay" class="font-mono text-sm font-bold text-emerald-300 tabular-nums">
+                    pH 7.40
+                  </span>
+                  <span id="phDeltaBadge" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 tabular-nums">
+                    Δ +0.00 mM
+                  </span>
+                </div>
+              </div>
+              <input
+                id="phSlider"
+                type="range"
+                min="7.00"
+                max="7.70"
+                step="0.01"
+                value="7.40"
+                class="icu-slider"
+              />
+              <div class="flex justify-between text-[11px] text-slate-400 font-mono">
+                <span class="text-red-400">7.00 (중증 산증)</span>
+                <span class="text-emerald-300">7.40 (정상)</span>
+                <span class="text-sky-300">7.70 (알칼리증)</span>
+              </div>
+              <div class="flex items-center justify-between gap-2 pt-1 text-xs">
+                <span id="phStatusText" class="text-emerald-300 font-medium">
+                  정상 산-염기 균형 (7.35~7.45)
+                </span>
+                <span class="text-[11px] text-slate-400">0.1 pH↓ ≈ +0.6 mM</span>
+              </div>
+            </div>
+
+            <!-- 신장 칼륨 배설 기능 -->
+            <div class="space-y-2.5 rounded-xl bg-slate-900/60 border border-slate-800/90 p-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <label for="renalSlider" class="text-sm font-semibold text-slate-200">
+                  신장 칼륨 배설 기능
+                </label>
+                <div class="flex items-center gap-2">
+                  <span id="renalValueDisplay" class="font-mono text-sm font-bold text-emerald-300 tabular-nums">
+                    100%
+                  </span>
+                  <span id="renalDeltaBadge" class="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 tabular-nums">
+                    Δ +0.00 mM
+                  </span>
+                </div>
+              </div>
+              <input
+                id="renalSlider"
+                type="range"
+                min="0"
+                max="150"
+                step="5"
+                value="100"
+                class="icu-slider"
+              />
+              <div class="flex justify-between text-[11px] text-slate-400 font-mono">
+                <span class="text-red-400">0% (무뇨/AKI)</span>
+                <span class="text-emerald-300">100% (정상)</span>
+                <span class="text-amber-300">150% (과배설)</span>
+              </div>
+              <div class="flex items-center justify-between gap-2 pt-1 text-xs">
+                <span id="renalStatusText" class="text-emerald-300 font-medium">
+                  정상 신장 K⁺ 배설 기능
+                </span>
+                <span class="text-[11px] text-slate-400">배설 저하 → K⁺ 축적</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 생리 보정 합산 요약 바 -->
+          <div class="mt-3.5 rounded-lg bg-slate-950/75 border border-slate-800/90 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="text-slate-400 font-medium">실제 혈중 [K⁺]<sub>true</sub> 생리 산출:</span>
+            <div class="font-mono text-slate-200 flex flex-wrap items-center gap-1.5 tabular-nums">
+              <span>기본 <strong id="physBaseDisplay" class="text-slate-100">4.20</strong></span>
+              <span class="text-slate-500">+</span>
+              <span>pH <strong id="physPhDisplay" class="text-emerald-300">+0.00</strong></span>
+              <span class="text-slate-500">+</span>
+              <span>신장 <strong id="physRenalDisplay" class="text-emerald-300">+0.00</strong></span>
+              <span class="text-slate-500">=</span>
+              <span class="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-bold">
+                <span id="physTotalDisplay">4.20</span> mM
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ③ 우측 제어 패널 (SC-ISE 전자재료 물성 & 간섭 시뮬레이터) -->
+      <aside class="lg:col-span-4 flex flex-col gap-5">
+        <div class="icu-panel rounded-xl p-4 sm:p-5">
+          <div class="flex items-start justify-between gap-2 pb-3.5 border-b border-slate-800/90">
+            <div>
+              <h2 class="text-base font-bold text-white">SC-ISE 센서 물성 &amp; 간섭 시뮬레이터</h2>
+              <p class="text-xs text-slate-400 mt-0.5">
+                슬라이더 조작 시 니콜스키-아이젠만 방정식 및 차트에 즉시 반영됩니다.
+              </p>
+            </div>
+            <span class="shrink-0 text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+              실시간 제어
+            </span>
+          </div>
+
+          <div class="mt-4 space-y-5">
+            <!-- 1. 혈중 방해 이온 [Na+] -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <label for="naSlider" class="text-sm font-semibold text-slate-200">
+                  혈중 방해 이온 [Na⁺]
+                </label>
+                <span id="naValueDisplay" class="font-mono text-sm font-bold text-cyan-300 tabular-nums">
+                  140 mM
+                </span>
+              </div>
+              <input
+                id="naSlider"
+                type="range"
+                min="120"
+                max="160"
+                step="1"
+                value="140"
+                class="icu-slider"
+              />
+              <div class="flex justify-between text-[11px] text-slate-400 font-mono">
+                <span>120 mM</span>
+                <span class="text-slate-300">140 (정상 혈중)</span>
+                <span>160 mM</span>
+              </div>
+            </div>
+
+            <!-- 2. 감응막 선택계수 log(K_K,Na^pot) -->
+            <div class="space-y-2 pt-3 border-t border-slate-800/70">
+              <div class="flex items-center justify-between gap-2">
+                <label for="selectivitySlider" class="text-sm font-semibold text-slate-200">
+                  감응막 선택계수 log(K<sub>K,Na</sub><sup>pot</sup>)
+                </label>
+                <span id="selectivityValueDisplay" class="font-mono text-sm font-bold text-emerald-300 tabular-nums">
+                  -4.00
+                </span>
+              </div>
+              <input
+                id="selectivitySlider"
+                type="range"
+                min="-4.0"
+                max="-1.0"
+                step="0.05"
+                value="-4.0"
+                class="icu-slider"
+              />
+              <div class="flex justify-between text-[11px] text-slate-400 font-mono">
+                <span>-4.0 (발리노마이신)</span>
+                <span>-2.5</span>
+                <span class="text-amber-300">-1.5</span>
+                <span class="text-red-400">-1.0</span>
+              </div>
+              <div class="flex items-center justify-between gap-2 rounded-lg bg-slate-900/80 border border-slate-800 px-3 py-2 text-xs">
+                <span id="selectivityStatusText" class="text-emerald-300 font-medium">
+                  발리노마이신 정상 선택성
+                </span>
+                <span class="font-mono text-slate-300 tabular-nums">
+                  Na⁺ 간섭: <strong id="interferenceTermDisplay" class="text-cyan-300">+0.014</strong> mM
+                </span>
+              </div>
+            </div>
+
+            <!-- 3. 시료 온도 (T) + 네른스트 기울기 -->
+            <div class="space-y-2 pt-3 border-t border-slate-800/70">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <label for="tempSlider" class="text-sm font-semibold text-slate-200">
+                  시료 온도 (T)
+                </label>
+                <div class="flex items-center gap-2">
+                  <span id="tempValueDisplay" class="font-mono text-sm font-bold text-cyan-300 tabular-nums">
+                    37.0 °C
+                  </span>
+                  <span id="slopeBadge" class="font-mono text-xs px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 tabular-nums">
+                    S = 61.54 mV/dec
+                  </span>
+                </div>
+              </div>
+              <input
+                id="tempSlider"
+                type="range"
+                min="20"
+                max="42"
+                step="0.5"
+                value="37"
+                class="icu-slider"
+              />
+              <div class="flex justify-between text-[11px] text-slate-400 font-mono">
+                <span>20°C</span>
+                <span>25°C (59.16)</span>
+                <span class="text-emerald-300">37°C (기준)</span>
+                <span>42°C</span>
+              </div>
+            </div>
+
+            <!-- 4. 고체접촉층 드리프트 속도 -->
+            <div class="space-y-2 pt-3 border-t border-slate-800/70">
+              <div class="flex items-center justify-between gap-2">
+                <label for="driftRateSlider" class="text-sm font-semibold text-slate-200">
+                  고체접촉층 드리프트 속도
+                </label>
+                <span id="driftRateDisplay" class="font-mono text-sm font-bold text-cyan-300 tabular-nums">
+                  0.0 mV/min
+                </span>
+              </div>
+              <input
+                id="driftRateSlider"
+                type="range"
+                min="0"
+                max="5"
+                step="0.1"
+                value="0"
+                class="icu-slider"
+              />
+              <div class="flex justify-between text-[11px] text-slate-400 font-mono">
+                <span>0.0 (이상적)</span>
+                <span>2.5 mV/min</span>
+                <span class="text-amber-300">5.0 mV/min</span>
+              </div>
+            </div>
+
+            <!-- 5. 누적 드리프트 & 자동 보정 (Calibration) -->
+            <div class="pt-3 border-t border-slate-800/70">
+              <div class="rounded-xl bg-slate-900/90 border border-slate-700/80 p-3.5 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <p class="text-xs font-semibold text-slate-300">누적 계면 전위 드리프트 (Drift<sub>acc</sub>)</p>
+                    <p class="text-[11px] text-slate-400 mt-0.5">전극-감응막 계면의 수분층 형성 및 전위 편차</p>
+                  </div>
+                  <span id="driftAccDisplay" class="font-mono text-lg font-bold text-emerald-300 tabular-nums">
+                    +0.00 mV
+                  </span>
+                </div>
+
+                <!-- 드리프트 시각화 바 -->
+                <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    id="driftProgressBar"
+                    class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-red-500 transition-all duration-300"
+                    style="width: 0%"
+                  ></div>
+                </div>
+
+                <!-- 자동 보정 버튼 -->
+                <button
+                  id="calibrateBtn"
+                  type="button"
+                  class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-bold text-slate-950 bg-gradient-to-r from-cyan-400 to-teal-300 hover:from-cyan-300 hover:to-teal-200 shadow-lg shadow-cyan-500/20 active:scale-[0.98] transition-all"
+                >
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span>자동 보정 (Calibration)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 실시간 니콜스키-아이젠만 계산 엔진 요약 카드 -->
+        <div class="icu-panel rounded-xl p-4 sm:p-5">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5">
+            니콜스키-아이젠만 (Nikolskii-Eisenman) 실시간 연산
+          </h3>
+          <div class="rounded-lg bg-slate-950/80 border border-slate-800 px-3 py-2.5 font-mono text-[11px] sm:text-xs text-cyan-200 overflow-x-auto">
+            E = E⁰ + S·log₁₀([K⁺]<sub>true</sub> + K<sub>K,Na</sub><sup>pot</sup>·[Na⁺]) + Drift<sub>acc</sub>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 mt-3 text-xs">
+            <div class="rounded-lg bg-slate-900/70 border border-slate-800/90 px-3 py-2">
+              <span class="text-slate-400 block text-[11px]">절대 온도 T</span>
+              <span id="telemetryTempK" class="font-mono font-semibold text-slate-200 tabular-nums">310.15 K</span>
+            </div>
+            <div class="rounded-lg bg-slate-900/70 border border-slate-800/90 px-3 py-2">
+              <span class="text-slate-400 block text-[11px]">선택계수 K<sub>K,Na</sub><sup>pot</sup></span>
+              <span id="telemetryKPot" class="font-mono font-semibold text-slate-200 tabular-nums">1.00×10⁻⁴</span>
+            </div>
+            <div class="rounded-lg bg-slate-900/70 border border-slate-800/90 px-3 py-2">
+              <span class="text-slate-400 block text-[11px]">기준 기울기 S<sub>37°C</sub></span>
+              <span id="telemetryRefSlope" class="font-mono font-semibold text-slate-200 tabular-nums">61.54 mV/dec</span>
+            </div>
+            <div class="rounded-lg bg-slate-900/70 border border-slate-800/90 px-3 py-2">
+              <span class="text-slate-400 block text-[11px]">유효 활동도 항</span>
+              <span id="telemetryEffConc" class="font-mono font-semibold text-cyan-300 tabular-nums">4.214 mM</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- 보정 완료 토스트 알림 -->
+  <div
+    id="toastContainer"
+    class="fixed bottom-5 right-5 z-50 transition-all duration-300 toast-exit"
+    role="status"
+    aria-live="polite"
+  >
+    <div class="flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-900/95 border border-cyan-400/50 shadow-2xl shadow-cyan-950/70 backdrop-blur-md">
+      <div class="w-8 h-8 rounded-full bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center shrink-0">
+        <svg class="w-4 h-4 text-cyan-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+        </svg>
+      </div>
+      <div>
+        <p id="toastTitle" class="text-sm font-bold text-white">자동 보정 완료</p>
+        <p id="toastMessage" class="text-xs text-slate-300">누적 드리프트가 0.00 mV로 초기화되었습니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // 1. 핵심 전기화학 상수 & 니콜스키-아이젠만 계산 엔진
+      // ============================================================
+      const CONSTANTS = {
+        R: 8.314,          // 기체상수 J/(mol·K)
+        F: 96485,          // 패러데이 상수 C/mol
+        Z_K: 1,            // 칼륨 이온 전하수
+        E0: 0,             // 기준 전위 (mV, 상대 기준)
+        T_REF_C: 37.0,     // 대시보드 역산 기준 체온 (°C)
+        LN10: Math.LN10,   // ln(10) ≈ 2.302585 (25°C -> 59.16 mV, 37°C -> 61.54 mV)
+      };
+
+      function calcNernstSlope(tempC) {
+        const safeTempC = Number.isFinite(tempC) ? tempC : CONSTANTS.T_REF_C;
+        const tempK = safeTempC + 273.15;
+        return ((CONSTANTS.LN10 * CONSTANTS.R * tempK) / (CONSTANTS.Z_K * CONSTANTS.F)) * 1000;
+      }
+
+      const S_REF = calcNernstSlope(CONSTANTS.T_REF_C);
+
+      function computeElectrochemistry({ kTrue, naConc, logKPot, tempC, driftAcc }) {
+        const safeKTrue = Math.max(0.01, Number.isFinite(kTrue) ? kTrue : 4.2);
+        const safeNa = Math.max(0, Number.isFinite(naConc) ? naConc : 140);
+        const safeLogK = Number.isFinite(logKPot) ? logKPot : -4.0;
+        const safeTempC = Number.isFinite(tempC) ? tempC : CONSTANTS.T_REF_C;
+        const safeDrift = Number.isFinite(driftAcc) ? driftAcc : 0;
+
+        const tempK = safeTempC + 273.15;
+        const slope = calcNernstSlope(safeTempC);
+        const kPot = Math.pow(10, safeLogK);
+        const interferenceTerm = kPot * safeNa;
+        const effectiveConc = Math.max(1e-9, safeKTrue + interferenceTerm);
+
+        // 실제 센서 출력 전위 E_measured (mV)
+        const eMeasured = CONSTANTS.E0 + slope * Math.log10(effectiveConc) + safeDrift;
+
+        // 대시보드 역산 농도 [K+]_measured (mM): 기준 온도(37°C), Drift=0, 방해이온 무시 가정
+        const exponent = Math.max(-6, Math.min(6, (eMeasured - CONSTANTS.E0) / S_REF));
+        const kMeasured = Math.pow(10, exponent);
+
+        // 실제 농도 대비 오차율 (%)
+        const errorPct = ((kMeasured - safeKTrue) / safeKTrue) * 100;
+
+        return {
+          tempK,
+          slope,
+          kPot,
+          interferenceTerm,
+          effectiveConc,
+          eMeasured,
+          kMeasured,
+          errorPct,
+        };
+      }
+
+      // ============================================================
+      // 1-B. 환자 생리 모델 (혈액 산성도 pH & 신장 칼륨 배설 기능)
+      // ============================================================
+      function computePhysiology({ kBase, bloodPh, renalExcretion, noise }) {
+        const safeBase = Number.isFinite(kBase) ? kBase : 4.2;
+        const safePh = Number.isFinite(bloodPh) ? Math.max(6.8, Math.min(7.8, bloodPh)) : 7.4;
+        const safeRenal = Number.isFinite(renalExcretion) ? Math.max(0, Math.min(150, renalExcretion)) : 100;
+        const safeNoise = Number.isFinite(noise) ? noise : 0;
+
+        // 1) 산-염기 이동 (Transcellular H+/K+ shift):
+        //    동맥혈 pH가 7.40에서 0.10 하강할 때마다 세포내 K+ 유출로 혈중 [K+] 약 +0.60 mM 상승
+        const deltaPh = (7.4 - safePh) * 6.0;
+
+        // 2) 신장 칼륨 배설 기능 변화:
+        //    - 100% 미만(신기능 저하/AKI/무뇨): 비선형 배설 보상 한계로 K+ 축적 (0%에서 +2.20 mM)
+        //    - 100% 초과(이뇨제/강화된 CRRT 과배설): K+ 소실 (150%에서 -1.40 mM)
+        let deltaRenal = 0;
+        if (safeRenal < 100) {
+          const deficit = (100 - safeRenal) / 100;
+          deltaRenal = 2.2 * Math.pow(deficit, 1.35);
+        } else if (safeRenal > 100) {
+          const excess = (safeRenal - 100) / 50;
+          deltaRenal = -1.4 * excess;
+        }
+
+        const rawTrue = safeBase + deltaPh + deltaRenal + safeNoise;
+        const kTrue = Math.max(1.5, Math.min(9.0, Number(rawTrue.toFixed(4))));
+
+        return {
+          safePh,
+          safeRenal,
+          deltaPh,
+          deltaRenal,
+          kTrue,
+        };
+      }
+
+      function getClinicalStatus(kMeasured) {
+        if (!Number.isFinite(kMeasured)) {
+          return { level: 'danger', label: '측정 오류', detail: '센서 신호 확인 필요', subType: '오류' };
+        }
+        if (kMeasured < 3.0) {
+          return {
+            level: 'danger',
+            label: '위험 - 즉각 조치 필요',
+            detail: `측정 농도 ${kMeasured.toFixed(2)} mM (임계 하한 3.0 mM 미만 · 중증 저칼륨혈증 위험)`,
+            subType: '저칼륨혈증 위험',
+          };
+        }
+        if (kMeasured > 6.0) {
+          return {
+            level: 'danger',
+            label: '위험 - 즉각 조치 필요',
+            detail: `측정 농도 ${kMeasured.toFixed(2)} mM (임계 상한 6.0 mM 초과 · 중증 고칼륨혈증 위험)`,
+            subType: '고칼륨혈증 위험',
+          };
+        }
+        if (kMeasured >= 3.5 && kMeasured <= 5.2) {
+          return {
+            level: 'normal',
+            label: '안정 - 정상 범위',
+            detail: '정상 혈중 칼륨 범위 (3.5 ~ 5.2 mM)',
+            subType: '정상',
+          };
+        }
+        return {
+          level: 'caution',
+          label: '주의 - 모니터링 강화 필요',
+          detail:
+            kMeasured < 3.5
+              ? `경계 저칼륨 구간 (${kMeasured.toFixed(2)} mM · 3.0~3.5 mM)`
+              : `경계 고칼륨 구간 (${kMeasured.toFixed(2)} mM · 5.2~6.0 mM)`,
+          subType: kMeasured < 3.5 ? '저칼륨 주의' : '고칼륨 주의',
+        };
+      }
+
+      // ============================================================
+      // 2. 시뮬레이션 상태 및 시나리오 설정
+      // ============================================================
+      const SCENARIOS = {
+        normal: {
+          id: 'normal',
+          name: '정상 유지 (4.2 mM)',
+          target: 4.2,
+          stepRate: 0.14,
+          noiseAmp: 0.025,
+          pillClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        },
+        hyper: {
+          id: 'hyper',
+          name: '급성 고칼륨혈증 (→ 6.5 mM)',
+          target: 6.5,
+          stepRate: 0.11,
+          noiseAmp: 0.025,
+          pillClass: 'bg-red-500/15 text-red-300 border-red-500/30',
+        },
+        hypo: {
+          id: 'hypo',
+          name: 'CRRT 투석 중 저칼륨혈증 (→ 2.7 mM)',
+          target: 2.7,
+          stepRate: 0.10,
+          noiseAmp: 0.025,
+          pillClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+        },
+      };
+
+      const MAX_HISTORY_POINTS = 60;
+
+      const state = {
+        isRunning: true,
+        elapsedSec: 0,
+        scenario: 'normal',
+        kBase: 4.2,
+        lastNoise: 0.0,
+        bloodPh: 7.40,        // 동맥혈 pH (정상 7.35~7.45)
+        renalExcretion: 100,  // 신장 칼륨 배설 기능 (%, 정상 100%)
+        kTrue: 4.2,
+        naConc: 140,
+        logKPot: -4.0,
+        tempC: 37.0,
+        driftRate: 0.0,   // mV/min
+        driftAcc: 0.0,    // mV
+        history: {
+          labels: [],
+          measured: [],
+          trueVals: [],
+        },
+      };
+
+      let timerId = null;
+      let toastTimerId = null;
+
+      // ============================================================
+      // 3. DOM 요소 참조
+      // ============================================================
+      const dom = {
+        liveStatusPill: document.getElementById('liveStatusPill'),
+        liveStatusDot: document.getElementById('liveStatusDot'),
+        liveStatusText: document.getElementById('liveStatusText'),
+        elapsedTimeDisplay: document.getElementById('elapsedTimeDisplay'),
+        toggleRunBtn: document.getElementById('toggleRunBtn'),
+        toggleRunLabel: document.getElementById('toggleRunLabel'),
+        pauseIcon: document.getElementById('pauseIcon'),
+        playIcon: document.getElementById('playIcon'),
+        resetBtn: document.getElementById('resetBtn'),
+
+        dangerBanner: document.getElementById('dangerBanner'),
+        dangerBannerDetail: document.getElementById('dangerBannerDetail'),
+        dangerTypeTag: document.getElementById('dangerTypeTag'),
+
+        kMeasuredValue: document.getElementById('kMeasuredValue'),
+        kTrueValue: document.getElementById('kTrueValue'),
+        errorRateBadge: document.getElementById('errorRateBadge'),
+        eMeasuredValue: document.getElementById('eMeasuredValue'),
+        kpiSlopeValue: document.getElementById('kpiSlopeValue'),
+        clinicalStatusBadge: document.getElementById('clinicalStatusBadge'),
+        clinicalStatusDot: document.getElementById('clinicalStatusDot'),
+        clinicalStatusText: document.getElementById('clinicalStatusText'),
+        chartRangeAlert: document.getElementById('chartRangeAlert'),
+
+        activeScenarioPill: document.getElementById('activeScenarioPill'),
+        scenarioBtns: Array.from(document.querySelectorAll('.scenario-btn')),
+
+        phSlider: document.getElementById('phSlider'),
+        phValueDisplay: document.getElementById('phValueDisplay'),
+        phDeltaBadge: document.getElementById('phDeltaBadge'),
+        phStatusText: document.getElementById('phStatusText'),
+        renalSlider: document.getElementById('renalSlider'),
+        renalValueDisplay: document.getElementById('renalValueDisplay'),
+        renalDeltaBadge: document.getElementById('renalDeltaBadge'),
+        renalStatusText: document.getElementById('renalStatusText'),
+        resetPhysBtn: document.getElementById('resetPhysBtn'),
+        physBaseDisplay: document.getElementById('physBaseDisplay'),
+        physPhDisplay: document.getElementById('physPhDisplay'),
+        physRenalDisplay: document.getElementById('physRenalDisplay'),
+        physTotalDisplay: document.getElementById('physTotalDisplay'),
+
+        naSlider: document.getElementById('naSlider'),
+        naValueDisplay: document.getElementById('naValueDisplay'),
+        selectivitySlider: document.getElementById('selectivitySlider'),
+        selectivityValueDisplay: document.getElementById('selectivityValueDisplay'),
+        selectivityStatusText: document.getElementById('selectivityStatusText'),
+        interferenceTermDisplay: document.getElementById('interferenceTermDisplay'),
+        tempSlider: document.getElementById('tempSlider'),
+        tempValueDisplay: document.getElementById('tempValueDisplay'),
+        slopeBadge: document.getElementById('slopeBadge'),
+        driftRateSlider: document.getElementById('driftRateSlider'),
+        driftRateDisplay: document.getElementById('driftRateDisplay'),
+        driftAccDisplay: document.getElementById('driftAccDisplay'),
+        driftProgressBar: document.getElementById('driftProgressBar'),
+        calibrateBtn: document.getElementById('calibrateBtn'),
+
+        telemetryTempK: document.getElementById('telemetryTempK'),
+        telemetryKPot: document.getElementById('telemetryKPot'),
+        telemetryRefSlope: document.getElementById('telemetryRefSlope'),
+        telemetryEffConc: document.getElementById('telemetryEffConc'),
+
+        toastContainer: document.getElementById('toastContainer'),
+        toastTitle: document.getElementById('toastTitle'),
+        toastMessage: document.getElementById('toastMessage'),
+      };
+
+      // ============================================================
+      // 4. Chart.js 실시간 차트 & 정상 범위 배경 플러그인
+      // ============================================================
+      const clinicalZonesPlugin = {
+        id: 'clinicalZones',
+        beforeDatasetsDraw(chart) {
+          const { ctx, chartArea, scales } = chart;
+          if (!chartArea || !scales.y) return;
+
+          const { left, right, top, bottom } = chartArea;
+          const yScale = scales.y;
+
+          const yNormalTop = yScale.getPixelForValue(5.2);
+          const yNormalBottom = yScale.getPixelForValue(3.5);
+          const yDangerHigh = yScale.getPixelForValue(6.0);
+          const yDangerLow = yScale.getPixelForValue(3.0);
+
+          ctx.save();
+
+          // 정상 범위(3.5 ~ 5.2 mM) 연한 초록색 영역
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.11)';
+          ctx.fillRect(left, yNormalTop, right - left, yNormalBottom - yNormalTop);
+
+          // 정상 상/하한 기준선 (5.2, 3.5 mM)
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([5, 4]);
+          [yNormalTop, yNormalBottom].forEach((yPos) => {
+            ctx.beginPath();
+            ctx.moveTo(left, yPos);
+            ctx.lineTo(right, yPos);
+            ctx.stroke();
+          });
+
+          // 위험 임계 기준선 (6.0, 3.0 mM)
+          ctx.strokeStyle = 'rgba(248, 113, 113, 0.42)';
+          ctx.lineWidth = 1.1;
+          ctx.setLineDash([3, 5]);
+          [yDangerHigh, yDangerLow].forEach((yPos) => {
+            if (yPos >= top && yPos <= bottom) {
+              ctx.beginPath();
+              ctx.moveTo(left, yPos);
+              ctx.lineTo(right, yPos);
+              ctx.stroke();
+            }
+          });
+
+          // 기준선 라벨 표시
+          ctx.setLineDash([]);
+          ctx.font = '600 10px "JetBrains Mono", "Noto Sans KR", sans-serif';
+          ctx.textAlign = 'right';
+
+          ctx.fillStyle = 'rgba(110, 231, 183, 0.85)';
+          ctx.fillText('정상 상한 5.2 mM', right - 6, yNormalTop - 5);
+          ctx.fillText('정상 하한 3.5 mM', right - 6, yNormalBottom + 12);
+
+          ctx.fillStyle = 'rgba(252, 165, 165, 0.78)';
+          ctx.fillText('위험 6.0 mM', right - 6, yDangerHigh - 5);
+          ctx.fillText('위험 3.0 mM', right - 6, yDangerLow + 12);
+
+          ctx.restore();
+        },
+      };
+
+      const chartCtx = document.getElementById('potassiumChart').getContext('2d');
+      const potassiumChart = new Chart(chartCtx, {
+        type: 'line',
+        data: {
+          labels: state.history.labels,
+          datasets: [
+            {
+              label: '센서 측정값 [K⁺]measured (mM)',
+              data: state.history.measured,
+              borderColor: '#22d3ee',
+              backgroundColor: 'rgba(34, 211, 238, 0.12)',
+              borderWidth: 2.6,
+              pointRadius: 0,
+              pointHoverRadius: 5,
+              pointHoverBackgroundColor: '#22d3ee',
+              tension: 0.22,
+              fill: false,
+            },
+            {
+              label: '실제 환자 농도 [K⁺]true (mM)',
+              data: state.history.trueVals,
+              borderColor: '#cbd5e1',
+              backgroundColor: 'transparent',
+              borderWidth: 2,
+              borderDash: [6, 4],
+              pointRadius: 0,
+              pointHoverRadius: 4,
+              pointHoverBackgroundColor: '#e2e8f0',
+              tension: 0.22,
+              fill: false,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          interaction: {
+            mode: 'index',
+            intersect: false,
+          },
+          plugins: {
+            legend: {
+              display: false,
+            },
+            tooltip: {
+              backgroundColor: 'rgba(15, 23, 42, 0.96)',
+              titleColor: '#f8fafc',
+              bodyColor: '#e2e8f0',
+              borderColor: '#334155',
+              borderWidth: 1,
+              padding: 10,
+              displayColors: true,
+              callbacks: {
+                title(items) {
+                  return items.length ? `경과 시간: ${items[0].label}` : '';
+                },
+                label(ctx) {
+                  const val = ctx.parsed.y;
+                  if (!Number.isFinite(val)) return `${ctx.dataset.label}: -`;
+                  return ` ${ctx.dataset.label}: ${val.toFixed(2)} mM`;
+                },
+              },
+            },
+          },
+          scales: {
+            x: {
+              title: {
+                display: true,
+                text: '시간 (초)',
+                color: '#94a3b8',
+                font: { size: 11, weight: '600' },
+              },
+              ticks: {
+                color: '#94a3b8',
+                maxTicksLimit: 12,
+                font: { family: '"JetBrains Mono", monospace', size: 11 },
+              },
+              grid: {
+                color: 'rgba(30, 41, 59, 0.65)',
+              },
+            },
+            y: {
+              min: 2.0,
+              max: 7.5,
+              title: {
+                display: true,
+                text: '혈중 칼륨 농도 (mM)',
+                color: '#94a3b8',
+                font: { size: 11, weight: '600' },
+              },
+              ticks: {
+                stepSize: 0.5,
+                color: '#94a3b8',
+                font: { family: '"JetBrains Mono", monospace', size: 11 },
+                callback(value) {
+                  return Number(value).toFixed(1);
+                },
+              },
+              grid: {
+                color: 'rgba(30, 41, 59, 0.65)',
+              },
+            },
+          },
+        },
+        plugins: [clinicalZonesPlugin],
+      });
+
+      // ============================================================
+      // 5. UI 렌더링 및 포맷팅 유틸리티
+      // ============================================================
+      function formatElapsed(totalSeconds) {
+        const mins = Math.floor(totalSeconds / 60);
+        const secs = totalSeconds % 60;
+        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      }
+
+      function formatScientific(val) {
+        if (!Number.isFinite(val) || val === 0) return '0';
+        const exp = Math.floor(Math.log10(Math.abs(val)));
+        const mantissa = val / Math.pow(10, exp);
+        const supMap = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+        const expStr = String(exp)
+          .split('')
+          .map((ch) => supMap[ch] || ch)
+          .join('');
+        return `${mantissa.toFixed(2)}×10${expStr}`;
+      }
+
+      function showToast(title, message) {
+        dom.toastTitle.textContent = title;
+        dom.toastMessage.textContent = message;
+        dom.toastContainer.classList.remove('toast-exit');
+        dom.toastContainer.classList.add('toast-enter');
+
+        if (toastTimerId) clearTimeout(toastTimerId);
+        toastTimerId = setTimeout(() => {
+          dom.toastContainer.classList.remove('toast-enter');
+          dom.toastContainer.classList.add('toast-exit');
+        }, 3200);
+      }
+
+      function formatSigned(val, digits = 2) {
+        if (!Number.isFinite(val)) return '0.00';
+        const rounded = Math.abs(val) < 1e-6 ? 0 : val;
+        const sign = rounded >= 0 ? '+' : '';
+        return `${sign}${rounded.toFixed(digits)}`;
+      }
+
+      function updatePhysiologyReadouts(phys) {
+        // 혈액 pH 표시
+        dom.phValueDisplay.textContent = `pH ${phys.safePh.toFixed(2)}`;
+        dom.phDeltaBadge.textContent = `Δ ${formatSigned(phys.deltaPh, 2)} mM`;
+
+        if (phys.safePh < 7.25) {
+          dom.phValueDisplay.className = 'font-mono text-sm font-bold text-red-400 tabular-nums';
+          dom.phDeltaBadge.className = 'font-mono text-xs px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40 tabular-nums';
+          dom.phStatusText.className = 'text-red-400 font-semibold';
+          dom.phStatusText.textContent = '중증 산증 (세포외 K⁺ 유출 급증)';
+          dom.physPhDisplay.className = 'text-red-400';
+        } else if (phys.safePh < 7.35) {
+          dom.phValueDisplay.className = 'font-mono text-sm font-bold text-amber-300 tabular-nums';
+          dom.phDeltaBadge.className = 'font-mono text-xs px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35 tabular-nums';
+          dom.phStatusText.className = 'text-amber-300 font-medium';
+          dom.phStatusText.textContent = '경도~중등도 산증 (고칼륨 경향)';
+          dom.physPhDisplay.className = 'text-amber-300';
+        } else if (phys.safePh <= 7.45) {
+          dom.phValueDisplay.className = 'font-mono text-sm font-bold text-emerald-300 tabular-nums';
+          dom.phDeltaBadge.className = 'font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 tabular-nums';
+          dom.phStatusText.className = 'text-emerald-300 font-medium';
+          dom.phStatusText.textContent = '정상 산-염기 균형 (7.35~7.45)';
+          dom.physPhDisplay.className = 'text-emerald-300';
+        } else if (phys.safePh <= 7.55) {
+          dom.phValueDisplay.className = 'font-mono text-sm font-bold text-sky-300 tabular-nums';
+          dom.phDeltaBadge.className = 'font-mono text-xs px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/35 tabular-nums';
+          dom.phStatusText.className = 'text-sky-300 font-medium';
+          dom.phStatusText.textContent = '알칼리증 경향 (세포내 K⁺ 이동)';
+          dom.physPhDisplay.className = 'text-sky-300';
+        } else {
+          dom.phValueDisplay.className = 'font-mono text-sm font-bold text-indigo-300 tabular-nums';
+          dom.phDeltaBadge.className = 'font-mono text-xs px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 tabular-nums';
+          dom.phStatusText.className = 'text-indigo-300 font-semibold';
+          dom.phStatusText.textContent = '중증 알칼리증 (저칼륨혈증 위험↑)';
+          dom.physPhDisplay.className = 'text-indigo-300';
+        }
+
+        // 신장 칼륨 배설 기능 표시
+        dom.renalValueDisplay.textContent = `${phys.safeRenal.toFixed(0)}%`;
+        dom.renalDeltaBadge.textContent = `Δ ${formatSigned(phys.deltaRenal, 2)} mM`;
+
+        if (phys.safeRenal <= 25) {
+          dom.renalValueDisplay.className = 'font-mono text-sm font-bold text-red-400 tabular-nums';
+          dom.renalDeltaBadge.className = 'font-mono text-xs px-2 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40 tabular-nums';
+          dom.renalStatusText.className = 'text-red-400 font-semibold';
+          dom.renalStatusText.textContent = '무뇨 / 중증 급성신손상 (K⁺ 심한 축적)';
+          dom.physRenalDisplay.className = 'text-red-400';
+        } else if (phys.safeRenal < 80) {
+          dom.renalValueDisplay.className = 'font-mono text-sm font-bold text-amber-300 tabular-nums';
+          dom.renalDeltaBadge.className = 'font-mono text-xs px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/35 tabular-nums';
+          dom.renalStatusText.className = 'text-amber-300 font-medium';
+          dom.renalStatusText.textContent = '신장 배설 기능 저하 (칼륨 저류)';
+          dom.physRenalDisplay.className = 'text-amber-300';
+        } else if (phys.safeRenal <= 110) {
+          dom.renalValueDisplay.className = 'font-mono text-sm font-bold text-emerald-300 tabular-nums';
+          dom.renalDeltaBadge.className = 'font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 tabular-nums';
+          dom.renalStatusText.className = 'text-emerald-300 font-medium';
+          dom.renalStatusText.textContent = '정상 신장 K⁺ 배설 기능';
+          dom.physRenalDisplay.className = 'text-emerald-300';
+        } else {
+          dom.renalValueDisplay.className = 'font-mono text-sm font-bold text-sky-300 tabular-nums';
+          dom.renalDeltaBadge.className = 'font-mono text-xs px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/35 tabular-nums';
+          dom.renalStatusText.className = 'text-sky-300 font-medium';
+          dom.renalStatusText.textContent = '배설 항진 / 이뇨·과투석 (K⁺ 소실↑)';
+          dom.physRenalDisplay.className = 'text-sky-300';
+        }
+
+        // 생리 산출 요약 바 업데이트
+        dom.physBaseDisplay.textContent = state.kBase.toFixed(2);
+        dom.physPhDisplay.textContent = formatSigned(phys.deltaPh, 2);
+        dom.physRenalDisplay.textContent = formatSigned(phys.deltaRenal, 2);
+        dom.physTotalDisplay.textContent = phys.kTrue.toFixed(2);
+      }
+
+      function updateSliderReadouts(calc) {
+        dom.naValueDisplay.textContent = `${state.naConc.toFixed(0)} mM`;
+        dom.selectivityValueDisplay.textContent = state.logKPot.toFixed(2);
+        dom.interferenceTermDisplay.textContent = `+${calc.interferenceTerm.toFixed(3)}`;
+
+        // 선택계수 상태 색상 업데이트
+        if (state.logKPot <= -3.0) {
+          dom.selectivityValueDisplay.className = 'font-mono text-sm font-bold text-emerald-300 tabular-nums';
+          dom.selectivityStatusText.className = 'text-emerald-300 font-medium';
+          dom.selectivityStatusText.textContent = '발리노마이신 정상 선택성';
+        } else if (state.logKPot < -1.5) {
+          dom.selectivityValueDisplay.className = 'font-mono text-sm font-bold text-amber-300 tabular-nums';
+          dom.selectivityStatusText.className = 'text-amber-300 font-medium';
+          dom.selectivityStatusText.textContent = '감응막 선택성 저하 (간섭 증가)';
+        } else {
+          dom.selectivityValueDisplay.className = 'font-mono text-sm font-bold text-red-400 tabular-nums';
+          dom.selectivityStatusText.className = 'text-red-400 font-semibold';
+          dom.selectivityStatusText.textContent = '심각한 Na⁺ 간섭 (과측정 유발)';
+        }
+
+        dom.tempValueDisplay.textContent = `${state.tempC.toFixed(1)} °C`;
+        dom.slopeBadge.textContent = `S = ${calc.slope.toFixed(2)} mV/dec`;
+
+        dom.driftRateDisplay.textContent = `${state.driftRate.toFixed(1)} mV/min`;
+
+        const driftSign = state.driftAcc >= 0 ? '+' : '';
+        dom.driftAccDisplay.textContent = `${driftSign}${state.driftAcc.toFixed(2)} mV`;
+        const absDrift = Math.abs(state.driftAcc);
+        if (absDrift < 1.0) {
+          dom.driftAccDisplay.className = 'font-mono text-lg font-bold text-emerald-300 tabular-nums';
+        } else if (absDrift < 3.0) {
+          dom.driftAccDisplay.className = 'font-mono text-lg font-bold text-amber-300 tabular-nums';
+        } else {
+          dom.driftAccDisplay.className = 'font-mono text-lg font-bold text-red-400 tabular-nums';
+        }
+        dom.driftProgressBar.style.width = `${Math.min(100, (absDrift / 10) * 100).toFixed(1)}%`;
+
+        // 실시간 수식 텔레메트리
+        dom.telemetryTempK.textContent = `${calc.tempK.toFixed(2)} K`;
+        dom.telemetryKPot.textContent = formatScientific(calc.kPot);
+        dom.telemetryRefSlope.textContent = `${S_REF.toFixed(2)} mV/dec`;
+        dom.telemetryEffConc.textContent = `${calc.effectiveConc.toFixed(3)} mM`;
+      }
+
+      function updateDashboardUI(calc, phys) {
+        dom.elapsedTimeDisplay.textContent = formatElapsed(state.elapsedSec);
+
+        // 1. 측정 혈중 칼륨 & 오차율
+        dom.kMeasuredValue.textContent = calc.kMeasured.toFixed(2);
+        dom.kTrueValue.textContent = state.kTrue.toFixed(2);
+
+        const errSign = calc.errorPct >= 0 ? '+' : '';
+        dom.errorRateBadge.textContent = `오차 ${errSign}${calc.errorPct.toFixed(1)}%`;
+        const absErr = Math.abs(calc.errorPct);
+        if (absErr < 3.0) {
+          dom.errorRateBadge.className =
+            'inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 tabular-nums';
+        } else if (absErr < 10.0) {
+          dom.errorRateBadge.className =
+            'inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 tabular-nums';
+        } else {
+          dom.errorRateBadge.className =
+            'inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono font-semibold bg-red-500/20 text-red-300 border border-red-500/40 tabular-nums';
+        }
+
+        // 2. 센서 출력 전위
+        const eSign = calc.eMeasured >= 0 ? '+' : '';
+        dom.eMeasuredValue.textContent = `${eSign}${calc.eMeasured.toFixed(2)}`;
+        dom.kpiSlopeValue.textContent = calc.slope.toFixed(2);
+
+        // 3. 임상 상태 판정 & 경고 배너
+        const status = getClinicalStatus(calc.kMeasured);
+        dom.clinicalStatusText.textContent = status.label;
+
+        if (status.level === 'normal') {
+          dom.kMeasuredValue.className = 'font-mono text-4xl xl:text-5xl font-bold tracking-tight text-emerald-400 tabular-nums';
+          dom.clinicalStatusBadge.className =
+            'w-full rounded-lg px-3.5 py-2.5 border flex items-center gap-2.5 bg-emerald-500/15 border-emerald-500/40 text-emerald-300 transition-all';
+          dom.clinicalStatusDot.className = 'w-3 h-3 rounded-full bg-emerald-400 shrink-0';
+          dom.dangerBanner.classList.add('hidden');
+          potassiumChart.data.datasets[0].borderColor = '#22d3ee';
+        } else if (status.level === 'caution') {
+          dom.kMeasuredValue.className = 'font-mono text-4xl xl:text-5xl font-bold tracking-tight text-amber-400 tabular-nums';
+          dom.clinicalStatusBadge.className =
+            'w-full rounded-lg px-3.5 py-2.5 border flex items-center gap-2.5 bg-amber-500/15 border-amber-400/50 text-amber-300 transition-all';
+          dom.clinicalStatusDot.className = 'w-3 h-3 rounded-full bg-amber-400 shrink-0';
+          dom.dangerBanner.classList.add('hidden');
+          potassiumChart.data.datasets[0].borderColor = '#fbbf24';
+        } else {
+          dom.kMeasuredValue.className = 'font-mono text-4xl xl:text-5xl font-bold tracking-tight text-red-400 tabular-nums';
+          dom.clinicalStatusBadge.className =
+            'w-full rounded-lg px-3.5 py-2.5 border flex items-center gap-2.5 bg-red-500/20 border-red-400/80 text-red-200 animate-badge-danger transition-all';
+          dom.clinicalStatusDot.className = 'w-3 h-3 rounded-full bg-red-400 shrink-0';
+
+          dom.dangerBanner.classList.remove('hidden');
+          let extraHint = '';
+          if (absErr >= 10.0) {
+            extraHint = ` · ※ 센서 측정 오차(${errSign}${calc.errorPct.toFixed(1)}%) 확인 필요`;
+          }
+          dom.dangerBannerDetail.textContent = `${status.detail}${extraHint}`;
+          dom.dangerTypeTag.textContent = status.subType;
+          potassiumChart.data.datasets[0].borderColor = '#f87171';
+        }
+
+        // 차트 Y축(2.0 ~ 7.5 mM) 범위 이탈 안내
+        if (calc.kMeasured > 7.5 || calc.kMeasured < 2.0) {
+          dom.chartRangeAlert.classList.remove('hidden');
+          dom.chartRangeAlert.textContent =
+            calc.kMeasured > 7.5
+              ? `측정값(${calc.kMeasured.toFixed(2)} mM)이 차트 상한(7.5 mM) 초과`
+              : `측정값(${calc.kMeasured.toFixed(2)} mM)이 차트 하한(2.0 mM) 미만`;
+        } else if (state.kTrue > 7.5 || state.kTrue < 2.0) {
+          dom.chartRangeAlert.classList.remove('hidden');
+          dom.chartRangeAlert.textContent =
+            state.kTrue > 7.5
+              ? `실제 농도(${state.kTrue.toFixed(2)} mM)가 차트 상한(7.5 mM) 초과`
+              : `실제 농도(${state.kTrue.toFixed(2)} mM)가 차트 하한(2.0 mM) 미만`;
+        } else {
+          dom.chartRangeAlert.classList.add('hidden');
+        }
+
+        updateSliderReadouts(calc);
+        if (phys) updatePhysiologyReadouts(phys);
+      }
+
+      function updateRunStateUI() {
+        if (state.isRunning) {
+          dom.liveStatusPill.className =
+            'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+          dom.liveStatusDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+          dom.liveStatusText.textContent = '실시간 모니터링 중';
+
+          dom.toggleRunBtn.className =
+            'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25 active:scale-[0.98]';
+          dom.pauseIcon.classList.remove('hidden');
+          dom.playIcon.classList.add('hidden');
+          dom.toggleRunLabel.textContent = '일시정지';
+        } else {
+          dom.liveStatusPill.className =
+            'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30';
+          dom.liveStatusDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+          dom.liveStatusText.textContent = '일시정지됨';
+
+          dom.toggleRunBtn.className =
+            'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-sm font-semibold transition-all bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 hover:bg-emerald-500/30 active:scale-[0.98]';
+          dom.pauseIcon.classList.add('hidden');
+          dom.playIcon.classList.remove('hidden');
+          dom.toggleRunLabel.textContent = '재생';
+        }
+      }
+
+      function updateScenarioUI() {
+        const active = SCENARIOS[state.scenario];
+        dom.activeScenarioPill.textContent = `현재: ${active.name}`;
+        dom.activeScenarioPill.className = `text-xs font-semibold px-2.5 py-1 rounded-md border ${active.pillClass}`;
+
+        dom.scenarioBtns.forEach((btn) => {
+          const key = btn.dataset.scenario;
+          const isSelected = key === state.scenario;
+          btn.classList.remove(
+            'bg-emerald-500/15', 'border-emerald-400/70', 'ring-1', 'ring-emerald-400/30',
+            'bg-red-500/15', 'border-red-400/70', 'ring-red-400/30',
+            'bg-amber-500/15', 'border-amber-400/70', 'ring-amber-400/30',
+            'bg-slate-900/70', 'border-slate-700/80'
+          );
+
+          if (!isSelected) {
+            btn.classList.add('bg-slate-900/70', 'border-slate-700/80');
+          } else if (key === 'normal') {
+            btn.classList.add('bg-emerald-500/15', 'border-emerald-400/70', 'ring-1', 'ring-emerald-400/30');
+          } else if (key === 'hyper') {
+            btn.classList.add('bg-red-500/15', 'border-red-400/70', 'ring-1', 'ring-red-400/30');
+          } else {
+            btn.classList.add('bg-amber-500/15', 'border-amber-400/70', 'ring-1', 'ring-amber-400/30');
+          }
+        });
+      }
+
+      // ============================================================
+      // 6. 시뮬레이션 루프 및 즉시 반영 로직
+      // ============================================================
+      function pushDataPoint(label, kMeasured, kTrue) {
+        state.history.labels.push(label);
+        state.history.measured.push(Number(kMeasured.toFixed(3)));
+        state.history.trueVals.push(Number(kTrue.toFixed(3)));
+
+        if (state.history.labels.length > MAX_HISTORY_POINTS) {
+          state.history.labels.shift();
+          state.history.measured.shift();
+          state.history.trueVals.shift();
+        }
+      }
+
+      function recalculateImmediate() {
+        const phys = computePhysiology({
+          kBase: state.kBase,
+          bloodPh: state.bloodPh,
+          renalExcretion: state.renalExcretion,
+          noise: state.lastNoise,
+        });
+        state.kTrue = phys.kTrue;
+
+        const calc = computeElectrochemistry({
+          kTrue: state.kTrue,
+          naConc: state.naConc,
+          logKPot: state.logKPot,
+          tempC: state.tempC,
+          driftAcc: state.driftAcc,
+        });
+
+        // 현재 마지막 차트 포인트를 즉시 반영하여 생리/센서 슬라이더 및 보정 시 즉각 반응
+        const lastIdx = state.history.measured.length - 1;
+        if (lastIdx >= 0) {
+          state.history.measured[lastIdx] = Number(calc.kMeasured.toFixed(3));
+          state.history.trueVals[lastIdx] = Number(state.kTrue.toFixed(3));
+        }
+
+        updateDashboardUI(calc, phys);
+        potassiumChart.update('none');
+      }
+
+      function simulationTick() {
+        if (!state.isRunning) return;
+
+        state.elapsedSec += 1;
+
+        // 시나리오에 따른 기본 혈중 칼륨 추이
+        const sc = SCENARIOS[state.scenario];
+        const diff = sc.target - state.kBase;
+        if (Math.abs(diff) <= sc.stepRate) {
+          state.kBase = sc.target;
+        } else {
+          state.kBase += Math.sign(diff) * sc.stepRate;
+        }
+
+        state.lastNoise = (Math.random() * 2 - 1) * sc.noiseAmp;
+
+        // 혈액 산성도(pH) 및 신장 칼륨 배설 기능을 반영한 실제 혈중 [K+]true 산출
+        const phys = computePhysiology({
+          kBase: state.kBase,
+          bloodPh: state.bloodPh,
+          renalExcretion: state.renalExcretion,
+          noise: state.lastNoise,
+        });
+        state.kTrue = phys.kTrue;
+
+        // 매 초 누적 드리프트 증가 (mV/min -> mV/sec)
+        state.driftAcc = Number((state.driftAcc + state.driftRate / 60).toFixed(5));
+
+        const calc = computeElectrochemistry({
+          kTrue: state.kTrue,
+          naConc: state.naConc,
+          logKPot: state.logKPot,
+          tempC: state.tempC,
+          driftAcc: state.driftAcc,
+        });
+
+        pushDataPoint(`${state.elapsedSec}s`, calc.kMeasured, state.kTrue);
+        updateDashboardUI(calc, phys);
+        potassiumChart.update('none');
+      }
+
+      function startLoop() {
+        if (timerId !== null) clearInterval(timerId);
+        timerId = setInterval(simulationTick, 1000);
+      }
+
+      function resetAll() {
+        state.isRunning = true;
+        state.elapsedSec = 0;
+        state.scenario = 'normal';
+        state.kBase = 4.2;
+        state.lastNoise = 0.0;
+        state.bloodPh = 7.40;
+        state.renalExcretion = 100;
+        state.kTrue = 4.2;
+        state.naConc = 140;
+        state.logKPot = -4.0;
+        state.tempC = 37.0;
+        state.driftRate = 0.0;
+        state.driftAcc = 0.0;
+
+        state.history.labels.length = 0;
+        state.history.measured.length = 0;
+        state.history.trueVals.length = 0;
+
+        // 슬라이더 DOM 초기화
+        dom.phSlider.value = '7.40';
+        dom.renalSlider.value = '100';
+        dom.naSlider.value = '140';
+        dom.selectivitySlider.value = '-4.0';
+        dom.tempSlider.value = '37';
+        dom.driftRateSlider.value = '0';
+
+        const initialPhys = computePhysiology({
+          kBase: state.kBase,
+          bloodPh: state.bloodPh,
+          renalExcretion: state.renalExcretion,
+          noise: state.lastNoise,
+        });
+        state.kTrue = initialPhys.kTrue;
+
+        const initialCalc = computeElectrochemistry({
+          kTrue: state.kTrue,
+          naConc: state.naConc,
+          logKPot: state.logKPot,
+          tempC: state.tempC,
+          driftAcc: state.driftAcc,
+        });
+
+        pushDataPoint('0s', initialCalc.kMeasured, state.kTrue);
+        updateRunStateUI();
+        updateScenarioUI();
+        updateDashboardUI(initialCalc, initialPhys);
+        potassiumChart.update('none');
+        startLoop();
+      }
+
+      // ============================================================
+      // 7. 이벤트 바인딩
+      // ============================================================
+      dom.toggleRunBtn.addEventListener('click', () => {
+        state.isRunning = !state.isRunning;
+        updateRunStateUI();
+      });
+
+      dom.resetBtn.addEventListener('click', () => {
+        resetAll();
+        showToast('시뮬레이터 초기화', '모든 센서 물성 및 모니터링 기록이 기본값으로 복원되었습니다.');
+      });
+
+      dom.scenarioBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextScenario = btn.dataset.scenario;
+          if (!SCENARIOS[nextScenario]) return;
+          state.scenario = nextScenario;
+          if (!state.isRunning) {
+            state.isRunning = true;
+            updateRunStateUI();
+          }
+          updateScenarioUI();
+        });
+      });
+
+      dom.phSlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (!Number.isFinite(val)) return;
+        state.bloodPh = val;
+        recalculateImmediate();
+      });
+
+      dom.renalSlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (!Number.isFinite(val)) return;
+        state.renalExcretion = val;
+        recalculateImmediate();
+      });
+
+      dom.resetPhysBtn.addEventListener('click', () => {
+        state.bloodPh = 7.40;
+        state.renalExcretion = 100;
+        dom.phSlider.value = '7.40';
+        dom.renalSlider.value = '100';
+        recalculateImmediate();
+        showToast('생리 조건 복원', '동맥혈 pH 7.40, 신장 칼륨 배설 기능 100%로 복원되었습니다.');
+      });
+
+      dom.naSlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (!Number.isFinite(val)) return;
+        state.naConc = val;
+        recalculateImmediate();
+      });
+
+      dom.selectivitySlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (!Number.isFinite(val)) return;
+        state.logKPot = val;
+        recalculateImmediate();
+      });
+
+      dom.tempSlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (!Number.isFinite(val)) return;
+        state.tempC = val;
+        recalculateImmediate();
+      });
+
+      dom.driftRateSlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value);
+        if (!Number.isFinite(val)) return;
+        state.driftRate = val;
+        recalculateImmediate();
+      });
+
+      dom.calibrateBtn.addEventListener('click', () => {
+        const prevDrift = state.driftAcc;
+        state.driftAcc = 0.0;
+        recalculateImmediate();
+        showToast(
+          '자동 보정 (Calibration) 완료',
+          `누적 드리프트(${prevDrift >= 0 ? '+' : ''}${prevDrift.toFixed(2)} mV)가 0.00 mV로 초기화되었습니다.`
+        );
+      });
+
+      // 초기 구동
+      resetAll();
+    })();
+  </script>
+</body>
+</html>
